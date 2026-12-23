@@ -1,4 +1,5 @@
 pytest>=8
-moto[s3,dynamodb,sns]>=5
+moto[s3,dynamodb,sns,ssm]>=5
 boto3>=1.34
+pillow>=10
 ruff>=0.6

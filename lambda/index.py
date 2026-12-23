@@ -12,6 +12,11 @@ S3 ObjectCreated (uploads/*.jpg|jpeg|png|gif)
      docs/wildlife-identification.md and the code review notes for why this
      app never auto-labels an image "fake" or "healthy", only "needs a human".
 
+Document intake (USE_DOCUMENT_AI=true) is a separate path for uploads/documents/*:
+a vision model reads the document, plain code checks it, and it is stored as
+document_ok or needs_review. See document_ai.py. Only that prefix is ever sent to
+the external AI service, and documents never reach Rekognition or the doctor.
+
 Failures are re-raised so the async invocation lands in the SQS DLQ.
 """
 
@@ -19,12 +24,14 @@ import json
 import logging
 import os
 from datetime import UTC, datetime
+from decimal import Decimal
 from email.mime.image import MIMEImage
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from urllib.parse import unquote_plus
 
 import boto3
+import document_ai
 from aws_xray_sdk.core import patch_all
 from boto3.dynamodb.conditions import Key
 from botocore.exceptions import ClientError
@@ -44,6 +51,11 @@ MEDICAL_CONFIDENCE_THRESHOLD = float(os.environ.get("MEDICAL_CONFIDENCE_THRESHOL
 SES_FROM = os.environ.get("SES_FROM")
 NOTIFY_EMAIL = os.environ.get("NOTIFY_EMAIL") or SES_FROM
 DOCTOR_EMAIL = os.environ.get("DOCTOR_EMAIL") or NOTIFY_EMAIL
+
+USE_DOCUMENT_AI = os.environ.get("USE_DOCUMENT_AI", "false").lower() == "true"
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL") or document_ai.DEFAULT_MODEL
+GEMINI_KEY_PARAMETER = os.environ.get("GEMINI_KEY_PARAMETER", "")
+DOCUMENT_PREFIX = "uploads/documents/"
 
 VALID_EXTENSIONS = (".jpg", ".jpeg", ".png", ".gif")
 MAX_INLINE_BYTES = 6_000_000  # keep the SES raw message under the 10 MB limit
@@ -72,6 +84,7 @@ s3 = boto3.client("s3")
 rekognition = boto3.client("rekognition")
 sns = boto3.client("sns")
 ses = boto3.client("ses")
+ssm = boto3.client("ssm")
 table = boto3.resource("dynamodb").Table(DYNAMODB_TABLE)
 
 
@@ -82,7 +95,10 @@ def handler(event, context):
 def _uploader_from_key(key):
     """uploads/<username>/<file> -> username (patient/health-worker apps use
     this convention so results can be scoped per patient); uploads/<file> (the
-    original flat convention) -> "unknown", so existing callers are unaffected."""
+    original flat convention) -> "unknown", so existing callers are unaffected.
+    Documents use uploads/documents/<username>/<file>."""
+    if key.startswith(DOCUMENT_PREFIX):
+        key = "uploads/" + key.removeprefix(DOCUMENT_PREFIX)
     parts = key.split("/")
     return parts[1] if len(parts) >= 3 and parts[0] == "uploads" else "unknown"
 
@@ -108,6 +124,9 @@ def _process_record(record):
         if _already_processed(image_id):
             logger.info("Duplicate ETag %s (%s) - skipping", image_id, key)
             return {"key": key, "image_id": image_id, "status": "skipped", "reason": "duplicate"}
+
+        if key.startswith(DOCUMENT_PREFIX):
+            return _process_document(bucket, key, image_id)
 
         analysis = _analyze(bucket, key) if USE_REKOGNITION else _metadata_only()
         moderation = _moderation(bucket, key) if USE_REKOGNITION else []
@@ -202,6 +221,70 @@ def _process_record(record):
             best_effort=True,
         )
         raise
+
+
+# --------------------------------------------------------------------------- documents
+
+
+def _process_document(bucket, key, image_id):
+    doc, reasons = _read_document(bucket, key)
+    classification = "needs_review" if reasons else "document_ok"
+    summary = document_ai.summarize(doc) if doc else "not read automatically"
+    item = {
+        "image_id": image_id,
+        "timestamp": datetime.now(UTC).isoformat(),
+        "image_key": key,
+        "status": "processed",
+        "analysis_mode": "document-ai",
+        "summary": summary,
+        "classification": classification,
+        "escalation_status": "n/a",
+        "uploaded_by": _uploader_from_key(key),
+        "document": doc,
+        "review_reasons": reasons,
+        "model": GEMINI_MODEL if doc else None,
+    }
+    # Result file first: once the row exists, a retry is skipped as a duplicate.
+    s3.put_object(
+        Bucket=OUTPUT_BUCKET,
+        Key=f"results/{image_id}.json",
+        Body=json.dumps(item, default=_json_number),
+        ContentType="application/json",
+    )
+    table.put_item(Item=item)
+    logger.info("document classification=%s for %s", classification, key)
+    return {
+        "key": key,
+        "image_id": image_id,
+        "status": "processed",
+        "classification": classification,
+        "summary": summary,
+    }
+
+
+def _read_document(bucket, key):
+    """(fields or None, reasons for review). ServiceError is left to propagate."""
+    if not USE_DOCUMENT_AI:
+        return None, ["document AI is turned off"]
+    mime = document_ai.mime_type(key)
+    if not mime:
+        return None, ["file type not supported for documents"]
+    image = s3.get_object(Bucket=bucket, Key=key)["Body"].read()
+    if len(image) > document_ai.MAX_IMAGE_BYTES:
+        return None, ["photo is larger than 5 MB"]
+    try:
+        doc = document_ai.extract(image, mime, _gemini_key(), GEMINI_MODEL)
+    except document_ai.UnreadableError as exc:
+        return None, [str(exc)]
+    return doc, document_ai.validate(doc)
+
+
+def _gemini_key():
+    return ssm.get_parameter(Name=GEMINI_KEY_PARAMETER, WithDecryption=True)["Parameter"]["Value"]
+
+
+def _json_number(value):
+    return float(value) if isinstance(value, Decimal) else str(value)
 
 
 def _already_processed(image_id):

@@ -13,7 +13,11 @@ on:
       use_rekognition:
         description: Enable Amazon Rekognition label/text/face detection (5,000 img/mo free for 12 months, then ~$1/1k)
         type: boolean
-        default: true
+        default: false
+      use_document_ai:
+        description: Enable document intake with Gemini (free tier - sample documents only; needs the GEMINI_API_KEY secret)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -45,9 +49,14 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           TF_STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
           SNS_EMAIL: ${{ secrets.SNS_EMAIL }}
+          USE_DOCUMENT_AI: ${{ inputs.use_document_ai }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           set -e
           miss=0
+          if [ "$USE_DOCUMENT_AI" = "true" ] && [ -z "$GEMINI_API_KEY" ]; then
+            echo "::error::use_document_ai needs the GEMINI_API_KEY repository secret"; miss=1
+          fi
           for v in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY TF_STATE_BUCKET SNS_EMAIL; do
             eval "val=\${$v}"
             [ -n "$val" ] || { echo "::error::Missing repository secret $v"; miss=1; }
@@ -61,7 +70,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r lambda/requirements.txt -r requirements-dev.txt
-          ruff check lambda tests app
+          ruff check lambda tests app evals
           pytest -q
 
       - name: Terraform fmt / validate
@@ -129,12 +138,22 @@ jobs:
             -backend-config="bucket=${{ secrets.TF_STATE_BUCKET }}" \
             -backend-config="region=${AWS_REGION}"
 
+      # Straight to SSM (free SecureString), so the key never enters Terraform state.
+      - name: Store the Gemini key
+        if: ${{ inputs.use_document_ai }}
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          aws ssm put-parameter --name /cloudsight-intake/gemini-api-key \
+            --type SecureString --overwrite --value "$GEMINI_API_KEY" >/dev/null
+
       - name: Terraform apply
         working-directory: terraform
         env:
           TF_VAR_sns_email: ${{ secrets.SNS_EMAIL }}
           TF_VAR_aws_region: ${{ env.AWS_REGION }}
           TF_VAR_use_rekognition: ${{ inputs.use_rekognition }}
+          TF_VAR_use_document_ai: ${{ inputs.use_document_ai }}
         run: terraform apply -auto-approve -input=false
 
       - name: Deployment outputs
@@ -155,6 +174,8 @@ jobs:
       # ---------------- post-deploy image-processing test ----------------
       - name: Prepare test image
         if: ${{ inputs.run_test }}
+        env:
+          SOURCE_IMAGE: ${{ inputs.use_document_ai && 'evals/documents/receipt-01.png' || 'test/sample-image2.jpg' }}
         run: |
           python -m pip install --quiet pillow
           python - <<'PY'
@@ -162,7 +183,7 @@ jobs:
           from PIL import Image
           # A real photo so Rekognition has something to detect; one random pixel
           # tweak per run keeps the ETag unique (no idempotency skip).
-          src = "test/sample-image2.jpg"
+          src = os.environ["SOURCE_IMAGE"]
           im = Image.open(src).convert("RGB")
           im.putpixel((random.randrange(im.width), random.randrange(im.height)),
                       tuple(random.randrange(256) for _ in range(3)))
@@ -174,6 +195,8 @@ jobs:
       - name: Run image-processing test
         id: smoke
         if: ${{ inputs.run_test }}
+        env:
+          KEY_PREFIX: ${{ inputs.use_document_ai && 'uploads/documents' || 'uploads' }}
         run: |
           set -o pipefail
           chmod +x scripts/smoke-test.sh

@@ -32,6 +32,8 @@ locals {
   doctor_email = var.doctor_email != "" ? var.doctor_email : var.sns_email
   owner_email  = var.owner_email != "" ? var.owner_email : var.sns_email
 
+  gemini_key_parameter = "/${var.project_name}/gemini-api-key"
+
   tags = merge({
     Project   = "CloudSight Intake"
     ManagedBy = "Terraform"
@@ -157,6 +159,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "input" {
 resource "null_resource" "lambda_build" {
   triggers = {
     source       = filesha256("${path.module}/../lambda/index.py")
+    document_ai  = filesha256("${path.module}/../lambda/document_ai.py")
     requirements = filesha256("${path.module}/../lambda/requirements.txt")
     builder      = filesha256("${path.module}/../scripts/build_lambda.sh")
   }
@@ -254,6 +257,17 @@ data "aws_iam_policy_document" "lambda" {
     resources = [aws_sqs_queue.dlq.arn]
   }
 
+  # The key itself is written by the deploy workflow, not by Terraform, so it
+  # never lands in the state file.
+  dynamic "statement" {
+    for_each = var.use_document_ai ? [1] : []
+    content {
+      sid       = "ReadGeminiKey"
+      actions   = ["ssm:GetParameter"]
+      resources = ["arn:aws:ssm:${var.aws_region}:${local.account_id}:parameter${local.gemini_key_parameter}"]
+    }
+  }
+
   statement {
     sid = "XRayTracing"
     actions = [
@@ -295,8 +309,8 @@ resource "aws_lambda_function" "processor" {
   handler          = "index.handler"
   runtime          = "python3.11"
   architectures    = ["x86_64"]
-  memory_size      = 128
-  timeout          = 15
+  memory_size      = var.use_document_ai ? 256 : 128
+  timeout          = var.use_document_ai ? 60 : 15
   filename         = data.archive_file.lambda.output_path
   source_code_hash = data.archive_file.lambda.output_base64sha256
 
@@ -325,6 +339,9 @@ resource "aws_lambda_function" "processor" {
       SES_FROM                     = var.sns_email
       NOTIFY_EMAIL                 = var.sns_email
       DOCTOR_EMAIL                 = local.doctor_email
+      USE_DOCUMENT_AI              = tostring(var.use_document_ai)
+      GEMINI_MODEL                 = var.gemini_model
+      GEMINI_KEY_PARAMETER         = local.gemini_key_parameter
     }
   }
 
@@ -502,7 +519,7 @@ resource "aws_sfn_state_machine" "processor" {
           "Payload.$"  = "$"
         }
         ResultSelector = { "result.$" = "$.Payload" }
-        TimeoutSeconds = 30
+        TimeoutSeconds = var.use_document_ai ? 90 : 30
         Retry = [{
           ErrorEquals     = ["States.ALL"]
           IntervalSeconds = 60
@@ -1157,6 +1174,14 @@ data "aws_iam_policy_document" "app" {
     sid       = "UploadImages"
     actions   = ["s3:PutObject"]
     resources = ["${aws_s3_bucket.input.arn}/uploads/*"]
+  }
+
+  # Reviewers need to see the document they are checking. Documents only:
+  # health photos stay write-only for the app.
+  statement {
+    sid       = "ShowDocumentsInReviewQueue"
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.input.arn}/uploads/documents/*"]
   }
 
   statement {
