@@ -276,19 +276,28 @@ AWS Budget emails you at 80% actual / 100% forecasted spend.
 The `deploy` job creates the Terraform state bucket itself, so no local terminal
 is needed.
 
-1. Repo → **Settings → Secrets and variables → Actions → Secrets**:
+1. Let GitHub sign in to AWS without a stored key. In
+   [AWS CloudShell](https://console.aws.amazon.com/cloudshell/home):
+
+   ```bash
+   git clone https://github.com/devopsdesign/image-processing-pipeline
+   bash image-processing-pipeline/scripts/setup-github-login.sh
+   ```
+
+   It creates a role that only this repo's `main` branch can use, and prints its ARN.
+   Save that as the repository **variable** `AWS_DEPLOY_ROLE_ARN`.
+2. Repo → **Settings → Secrets and variables → Actions → Secrets**:
 
    | Secret | Value |
    |---|---|
-   | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | deploy IAM user (needs `s3:CreateBucket`, `s3:PutBucketVersioning`, `s3:PutBucketPublicAccessBlock` on top of the pipeline resources; `AdministratorAccess` is fine for a solo account) |
    | `TF_STATE_BUCKET` | any globally-unique name, e.g. `cloudsight-tfstate-<account-id>` |
    | `SNS_EMAIL` | notification address |
    | `AWS_REGION` | optional; defaults to `us-east-1` (may be a Variable instead) |
 
-2. Push to `main`. Watch the run: `test` → `deploy`.
-3. Open the run's **Summary** — it prints the `INPUT_BUCKET` / `OUTPUT_BUCKET` /
+3. Run **Actions → Deploy**.
+4. Open the run's **Summary** — it prints the `INPUT_BUCKET` / `OUTPUT_BUCKET` /
    `DYNAMODB_TABLE` names to paste into the Streamlit app's Secrets.
-4. **Confirm the SNS email** that AWS sends to `SNS_EMAIL`.
+5. **Confirm the SNS email** that AWS sends to `SNS_EMAIL`.
 
 ## Deploy locally
 
@@ -473,8 +482,8 @@ CI (`.github/workflows/deploy.yml`): **test** job runs ruff + pytest + `terrafor
 fmt/validate` on every push and PR; **deploy** job runs `terraform apply` on push
 to `main`.
 
-Required repo **Secrets**: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
-`AWS_REGION`, `SNS_EMAIL`. Optional repo **Variable**: `USE_REKOGNITION`.
+Required repo **Secrets**: `TF_STATE_BUCKET`, `SNS_EMAIL`. Required repo
+**Variable**: `AWS_DEPLOY_ROLE_ARN`. Optional repo **Variable**: `USE_REKOGNITION`.
 Commit `terraform/backend.hcl` is git-ignored — either commit a non-secret copy
 or add a CI step to render it from secrets.
 
