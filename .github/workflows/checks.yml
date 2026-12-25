@@ -39,7 +39,7 @@ jobs:
   evals:
     needs: tests
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     # One at a time: the free tier's limits are shared by the whole project.
     concurrency: document-ai-evals
     env:

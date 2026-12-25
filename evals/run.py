@@ -129,6 +129,7 @@ def read(path, api_key, model, attempts=4):
             permanent = "HTTP 4" in str(exc) and "HTTP 429" not in str(exc)
             if permanent or attempt == attempts:
                 raise
+            print(f"  waiting {30 * attempt}s after: {str(exc)[:80]}", flush=True)
             time.sleep(30 * attempt)
 
 

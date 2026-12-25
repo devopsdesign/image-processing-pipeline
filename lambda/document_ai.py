@@ -55,7 +55,8 @@ Rules:
   (payments to government), other.
 - items: one entry per printed line of goods or services. amount is that line's total, not the
   unit price. Use null for a quantity or amount that is not printed. No entry for subtotal, tax or total.
-- unclear_fields: names of the fields above that were hard to read or ambiguous.
+- unclear_fields: names of the fields above whose printed value was hard to read or ambiguous.
+  A value that is simply not printed is null and is not unclear.
 - reason: one short sentence on how you chose doc_type and total."""
 
 _STR = {"type": ["string", "null"]}
