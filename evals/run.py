@@ -90,8 +90,10 @@ def read(path, api_key, model, attempts=4):
             return doc, document_ai.validate(doc)
         except document_ai.UnreadableError as exc:
             return None, [str(exc)]
-        except document_ai.ServiceError:
-            if attempt == attempts:
+        except document_ai.ServiceError as exc:
+            # A rejected request or key (4xx) fails the same way every time.
+            permanent = "HTTP 4" in str(exc) and "HTTP 429" not in str(exc)
+            if permanent or attempt == attempts:
                 raise
             time.sleep(30 * attempt)
 

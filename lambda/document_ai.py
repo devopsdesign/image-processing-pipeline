@@ -101,7 +101,8 @@ def extract(image, mime, api_key, model=DEFAULT_MODEL):
         ],
         "generationConfig": {
             "temperature": 0,
-            "responseFormat": {"text": {"mimeType": "application/json", "schema": SCHEMA}},
+            "responseMimeType": "application/json",
+            "responseJsonSchema": SCHEMA,
         },
     }
     return _parse(_post(body, api_key, model))
