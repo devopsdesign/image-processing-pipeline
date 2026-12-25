@@ -1,4 +1,4 @@
-.PHONY: help build test lint deploy plan destroy app fmt
+.PHONY: help build test lint evals deploy plan destroy app fmt
 
 TF := terraform -chdir=terraform
 
@@ -10,10 +10,13 @@ build: ## Build the Lambda deployment package
 	bash scripts/build_lambda.sh
 
 lint: ## Ruff lint
-	ruff check lambda tests app
+	ruff check lambda tests app evals
 
 test: ## Run unit tests
 	AWS_XRAY_SDK_ENABLED=false pytest
+
+evals: ## Measure document reading accuracy (needs GEMINI_API_KEY)
+	python evals/run.py
 
 fmt: ## terraform fmt
 	$(TF) fmt -recursive

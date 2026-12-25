@@ -42,7 +42,7 @@ fi
 # ETag of a single-part PUT == MD5 of the bytes.
 if command -v md5sum >/dev/null; then ETAG=$(md5sum "$IMAGE" | awk '{print $1}')
 else ETAG=$(md5 -q "$IMAGE"); fi
-KEY="uploads/smoke-$(date +%s)-$(basename "$IMAGE")"
+KEY="${KEY_PREFIX:-uploads}/smoke-$(date +%s)-$(basename "$IMAGE")"
 
 echo "==> Uploading s3://$INPUT_BUCKET/$KEY  (image_id=$ETAG)"
 aws s3api put-object --bucket "$INPUT_BUCKET" --key "$KEY" \
@@ -68,7 +68,7 @@ if [ -z "$ROW" ] || [ "$ROW" = "null" ]; then
 fi
 
 echo "==> DynamoDB row"
-echo "$ROW" | python3 -c 'import json,sys;r=json.load(sys.stdin);print(json.dumps({k:list(v.values())[0] for k,v in r.items()},indent=2))'
+echo "$ROW" | python3 -c 'import json,sys;r=json.load(sys.stdin);print(json.dumps({k:list(v.values())[0] for k,v in r.items()},indent=2,ensure_ascii=False))'
 
 echo "==> Result JSON"
 if aws s3api head-object --bucket "$OUTPUT_BUCKET" --key "results/$ETAG.json" >/dev/null 2>&1; then

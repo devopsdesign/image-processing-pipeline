@@ -23,6 +23,10 @@ your results.
 > [Security & readiness](#security--readiness) below before considering wider
 > deployment.
 
+**New: document intake.** The same pipeline can read business documents
+(receipts, quotes, work orders) with a vision-language model. Off by default -
+see [Document intake](#document-intake-vision-ai).
+
 ---
 
 ## Architecture
@@ -144,6 +148,48 @@ flowchart TB
 
 ---
 
+## Document intake (vision AI)
+
+Photos under `uploads/documents/` take their own path:
+
+```mermaid
+flowchart LR
+    P[Photo of a document] --> G[Gemini reads it<br/>fixed JSON fields]
+    G --> V{Plain-code checks<br/>date, amounts, arithmetic}
+    V -- all pass --> OK[document_ok]
+    V -- any doubt --> R[needs_review<br/>a person checks it]
+    G -. quota or outage .-> SF[Step Functions retry, then DLQ alarm]
+```
+
+- **Read** (`lambda/document_ai.py`, `extract`): type, business, date, subtotal,
+  tax, total, and a one-line reason. Unreadable values must come back empty.
+- **Check** (`validate`): the model does not grade itself. Code confirms the
+  date is real and not in the future, the total matches the text it was copied
+  from, and subtotal + tax = total. Any failure goes to the review queue with the reason.
+- **Measure** (`evals/`): 30 made-up documents with an answer key, five of them
+  traps (wrong sum, no date, blurred total, not a document, and one that tries to
+  give the AI orders). The **Checks** workflow scores the real model on pull
+  requests that change document reading, and fails below 90% of fields correct
+  or with more than one document accepted but wrong.
+
+> **Sample documents only.** On Gemini's free tier Google may review what is sent
+> and use it to improve its products. Google's terms also rule out clinical use,
+> so health photos never go there: only the `uploads/documents/` prefix does.
+
+### Turn it on
+
+1. Create a free key at <https://aistudio.google.com/apikey> in a project **with no
+   billing account**, so it cannot be charged.
+2. Add it as the repository secret `GEMINI_API_KEY`.
+3. Run **Actions → Deploy** with `use_document_ai` ticked. The key goes to an SSM
+   SecureString, never to Terraform state.
+4. In the Streamlit app's Secrets, set `APP_MODE = "documents"`.
+
+Measure locally with `GEMINI_API_KEY=... make evals` (about 7 minutes; the pauses
+respect the free tier's rate limit).
+
+---
+
 ## Security & readiness
 
 Hardened and reviewed for **a small, known set of trusted users** (patients,
@@ -179,11 +225,12 @@ decision (legal, clinical, and technical) before handing it to strangers.
 
 ```
 terraform/        IaC — split into main.tf / variables.tf / outputs.tf / backend.tf
-lambda/           index.py (handler) + requirements.txt (xray sdk only)
+lambda/           index.py (handler) + document_ai.py + requirements.txt (xray sdk only)
 app/              Streamlit front end
 scripts/          build_lambda.sh — the single Lambda packager (TF + CI both call it)
 tests/            pytest + moto unit tests for the handler
-.github/workflows deploy.yml (lint→test→apply) · destroy.yml
+evals/            30 sample documents + accuracy scorer for document intake
+.github/workflows checks.yml (tests + accuracy, on PRs) · deploy.yml (lint→test→apply) · destroy.yml
 ```
 
 ---
@@ -201,7 +248,8 @@ Default config = `use_rekognition = false`. At demo volumes the bill is **$0.00*
 | CloudWatch | 1 dashboard, 1 alarm, Lambda logs | 3 dashboards, 10 alarms, 5 GB logs | **Always free** |
 | X-Ray | Traces from each invoke | 100,000 traces recorded / month | **Always free** |
 | S3 | 2 buckets, small objects, 7-day input purge | 5 GB, 20k GET, 2k PUT | **12 months only**, then ~$0.023/GB-mo |
-| Rekognition | On by default in the pipeline (12-mo window accepted) | 5,000 images / month | **12 months only**, then ~$1/1,000 images |
+| Gemini (document intake) | Off by default; 1 call per document | Free tier, low per-minute and daily limits | Free while the project has no billing account |
+| Rekognition | Off by default; tick `use_rekognition` when deploying | 5,000 images / month | **12 months only**, then ~$1/1,000 images |
 | SES | Rich email on each processed image | 3,000 sends / month | **12 months only**, then ~$0.10/1,000 |
 | Step Functions | 1 Standard execution per image | 4,000 state transitions / month | **Always free** (this uses 3 transitions/image) |
 | EventBridge | 1 rule, default bus | 1M events / month (custom bus tier; default bus is free) | **Always free** |

@@ -37,6 +37,18 @@ variable "rekognition_min_confidence" {
   }
 }
 
+variable "use_document_ai" {
+  description = "Read uploads/documents/* with Gemini. Needs the key in SSM (the deploy workflow stores it). Free tier: Google may review the content and use it to improve its products, so sample documents only."
+  type        = bool
+  default     = false
+}
+
+variable "gemini_model" {
+  description = "Gemini model ID for document intake. Pick one with a free tier: https://ai.google.dev/gemini-api/docs/pricing"
+  type        = string
+  default     = "gemini-3.1-flash-lite"
+}
+
 variable "input_retention_days" {
   description = "Days before objects under uploads/ in the input bucket are purged."
   type        = number

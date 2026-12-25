@@ -12,7 +12,11 @@ token, read after login, never from the query string.
 
 Configuration (env vars or st.secrets): AWS_REGION, AWS_ACCESS_KEY_ID,
 AWS_SECRET_ACCESS_KEY, INPUT_BUCKET, OUTPUT_BUCKET, DYNAMODB_TABLE,
-COGNITO_USER_POOL_ID, COGNITO_CLIENT_ID, SES_FROM, DOCTOR_EMAIL.
+COGNITO_USER_POOL_ID, COGNITO_CLIENT_ID, SES_FROM, DOCTOR_EMAIL, APP_MODE.
+
+APP_MODE=documents switches the app from health photos (default) to business
+documents. Same pipeline; uploads go under uploads/documents/ - see
+lambda/document_ai.py.
 """
 
 import base64
@@ -27,8 +31,6 @@ from boto3.dynamodb.conditions import Attr, Key
 from botocore import UNSIGNED
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
-
-st.set_page_config(page_title="CloudSight Triage", page_icon="🩺", layout="centered")
 
 ALLOWED_TYPES = ["jpg", "jpeg", "png"]
 POLL_ATTEMPTS = 20
@@ -45,6 +47,10 @@ def cfg(name, default=""):
     except Exception:
         return default
 
+
+DOCUMENTS = cfg("APP_MODE", "health").lower() == "documents"
+APP_NAME, APP_ICON = ("CloudSight Documents", "🧾") if DOCUMENTS else ("CloudSight Triage", "🩺")
+st.set_page_config(page_title=APP_NAME, page_icon=APP_ICON, layout="centered")
 
 REGION = cfg("AWS_REGION", "us-east-1")
 INPUT_BUCKET = cfg("INPUT_BUCKET")
@@ -179,7 +185,7 @@ def _new_password_form():
 
 
 def login_screen():
-    st.title("🩺 CloudSight Triage")
+    st.title(f"{APP_ICON} {APP_NAME}")
     st.caption("Sign in to continue")
     if "challenge" in st.session_state:
         _new_password_form()
@@ -219,11 +225,17 @@ def logout_sidebar(auth):
 
 
 def upload_section(auth):
-    st.subheader("Submit a photo for screening")
+    st.subheader("Submit a document" if DOCUMENTS else "Submit a photo for screening")
+    if DOCUMENTS:
+        st.warning(
+            "Demo: sample documents only. The photo is read by Google Gemini's free tier, where Google "
+            "may review it and use it to improve its products. Don't upload real customer or personal data."
+        )
 
     target_user = auth["username"]
     if auth["role"] in ("poweruser", "owner"):
-        entered = st.text_input("Patient identifier (email) - leave blank to use your own account")
+        who = "Uploaded for" if DOCUMENTS else "Patient identifier"
+        entered = st.text_input(f"{who} (email) - leave blank to use your own account")
         target_user = entered.strip() or auth["username"]
 
     uploaded = st.file_uploader("Choose a JPG or PNG photo", type=ALLOWED_TYPES)
@@ -232,10 +244,11 @@ def upload_section(auth):
 
     data = uploaded.getvalue()
     st.image(data, caption=uploaded.name, use_container_width=True)
-    if not st.button("Submit for screening", type="primary"):
+    if not st.button("Read document" if DOCUMENTS else "Submit for screening", type="primary"):
         return
 
-    object_key = f"uploads/{target_user}/{uploaded.name}"
+    folder = "uploads/documents" if DOCUMENTS else "uploads"
+    object_key = f"{folder}/{target_user}/{uploaded.name}"
     try:
         CLIENTS["s3"].put_object(
             Bucket=INPUT_BUCKET, Key=object_key, Body=data, ContentType=uploaded.type or "application/octet-stream"
@@ -265,12 +278,36 @@ def _poll_and_render(image_id):
     status_box.empty()
 
     if record is None:
-        st.warning("Still processing - check back in a minute, or ask your health worker.")
+        helper = "a reviewer" if DOCUMENTS else "your health worker"
+        st.warning(f"Still processing - check back in a minute, or ask {helper}.")
         return
     _render_result(record)
 
 
+def _render_document(item):
+    """Fields read from the document, and why it needs a person if it does."""
+    for reason in item.get("review_reasons") or []:
+        st.text(f"• {reason}")
+    doc = item.get("document")
+    if not doc:
+        return
+    # st.table / st.text, not st.write: these values were read from a photo, so
+    # they must not be rendered as markdown.
+    shown = ("doc_type", "business_name", "date", "subtotal", "tax", "total", "currency")
+    st.table({"Field": list(shown), "Value": ["—" if doc.get(f) is None else str(doc[f]) for f in shown]})
+    if doc.get("reason"):
+        st.text(f"AI's reason: {doc['reason']}")
+
+
 def _render_result(record):
+    if record.get("analysis_mode") == "document-ai":
+        if record.get("classification") == "document_ok":
+            st.success("✅ Read and checked.")
+        else:
+            st.info("📋 Sent to a person to check.")
+        _render_document(record)
+        return
+
     classification = record.get("classification", "unclassified")
     if classification == "medical":
         st.success("✅ Submitted to your doctor for review. This is a screening aid, not a diagnosis.")
@@ -300,7 +337,10 @@ def _result_row(item):
             f"{item.get('timestamp')} · classification: {item.get('classification')} · "
             f"status: {item.get('escalation_status')}"
         )
-        st.write(item.get("summary", "—"))
+        if item.get("analysis_mode") == "document-ai":
+            _render_document(item)
+        else:
+            st.write(item.get("summary", "—"))
 
 
 # --------------------------------------------------------------------------- patient view
@@ -356,13 +396,26 @@ def review_queue_section(auth):
         with st.container(border=True):
             st.write(f"**{item.get('image_key')}** · uploaded by {item.get('uploaded_by')}")
             st.caption(f"{item.get('timestamp')} · status: {item.get('escalation_status')}")
-            st.write(item.get("summary", "—"))
             row_key = f"{item['image_id']}-{item['timestamp']}"
+            if item.get("analysis_mode") == "document-ai":
+                _show_document_image(item)
+                _render_document(item)
+                if st.button("Mark checked", key=f"resolve-{row_key}"):
+                    _update_status(item, "resolved_by_poweruser")
+                continue
+            st.write(item.get("summary", "—"))
             c1, c2 = st.columns(2)
             if c1.button("Mark resolved", key=f"resolve-{row_key}"):
                 _update_status(item, "resolved_by_poweruser")
             if c2.button("Escalate to doctor", key=f"escalate-{row_key}"):
                 _manual_escalate(item, auth)
+
+
+def _show_document_image(item):
+    try:
+        st.image(CLIENTS["s3"].get_object(Bucket=INPUT_BUCKET, Key=item["image_key"])["Body"].read())
+    except (ClientError, BotoCoreError):
+        st.caption("Photo not available (uploads are deleted after 7 days).")
 
 
 def _update_status(item, new_status):
@@ -501,7 +554,7 @@ if "auth" not in st.session_state:
 auth = st.session_state.auth
 logout_sidebar(auth)
 
-st.title("🩺 CloudSight Triage")
+st.title(f"{APP_ICON} {APP_NAME}")
 st.caption(f"Signed in as {auth['username']} · role: {auth['role']}")
 
 upload_section(auth)

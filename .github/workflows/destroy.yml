@@ -101,6 +101,12 @@ jobs:
           TF_VAR_aws_region: ${{ env.AWS_REGION }}
         run: terraform destroy -auto-approve -input=false
 
+      - name: Delete the Gemini key
+        # Written by the deploy workflow, so Terraform does not know about it.
+        run: |
+          aws ssm delete-parameter --name /cloudsight-intake/gemini-api-key 2>/dev/null \
+            && echo "Deleted" || echo "No Gemini key stored"
+
       - name: Teardown summary
         if: ${{ always() }}
         run: |

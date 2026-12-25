@@ -15,6 +15,6 @@ python3 -m pip install \
   --target "${build}" \
   --requirement "${root}/lambda/requirements.txt"
 
-cp "${root}/lambda/index.py" "${build}/"
+cp "${root}/lambda/index.py" "${root}/lambda/document_ai.py" "${build}/"
 
 echo "Lambda build ready: ${build}"

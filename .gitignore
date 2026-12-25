@@ -52,3 +52,4 @@ __pycache__/
 node_modules/
 deployment-info.txt
 deployment-outputs.txt
+evals/report.md
