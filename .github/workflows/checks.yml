@@ -2,7 +2,8 @@ name: Checks
 
 # Never deploys and never touches AWS.
 #   tests  - lint, unit tests and Terraform validation, on every pull request
-#   evals  - reads the 30 sample documents with the real model and scores it
+#   evals  - reads the 30 sample documents with the real model and scores it,
+#            then 24 difficult photos
 on:
   pull_request:
   workflow_dispatch:
@@ -38,7 +39,7 @@ jobs:
   evals:
     needs: tests
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     # One at a time: the free tier's limits are shared by the whole project.
     concurrency: document-ai-evals
     env:
@@ -66,6 +67,9 @@ jobs:
       - name: Score the model
         if: ${{ steps.gate.outputs.run == 'true' }}
         run: python evals/run.py
+      - name: Score the model on difficult photos
+        if: ${{ !cancelled() && steps.gate.outputs.run == 'true' }}
+        run: python evals/run.py --set hard
       - name: Report
         if: ${{ always() && steps.gate.outputs.run == 'true' }}
-        run: cat evals/report.md >> "$GITHUB_STEP_SUMMARY" || true
+        run: cat evals/report-*.md >> "$GITHUB_STEP_SUMMARY" || true

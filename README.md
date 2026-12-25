@@ -170,7 +170,10 @@ flowchart LR
   traps (wrong sum, no date, blurred total, not a document, and one that tries to
   give the AI orders). The **Checks** workflow scores the real model on pull
   requests that change document reading, and fails below 90% of fields correct
-  or with more than one document accepted but wrong.
+  or with more than one document accepted but wrong. A second set of 24 difficult
+  photos (handwritten, crumpled, dark, angled, faded, and all at once) is scored by
+  kind of problem. There, a doubtful photo sent to a person is a good result; a
+  wrong one that gets accepted is not.
 
 > **Sample documents only.** On Gemini's free tier Google may review what is sent
 > and use it to improve its products. Google's terms also rule out clinical use,
@@ -185,7 +188,7 @@ flowchart LR
    SecureString, never to Terraform state.
 4. In the Streamlit app's Secrets, set `APP_MODE = "documents"`.
 
-Measure locally with `GEMINI_API_KEY=... make evals` (about 7 minutes; the pauses
+Measure locally with `GEMINI_API_KEY=... make evals` (about 15 minutes; the pauses
 respect the free tier's rate limit).
 
 ---
@@ -229,7 +232,7 @@ lambda/           index.py (handler) + document_ai.py + requirements.txt (xray s
 app/              Streamlit front end
 scripts/          build_lambda.sh — the single Lambda packager (TF + CI both call it)
 tests/            pytest + moto unit tests for the handler
-evals/            30 sample documents + accuracy scorer for document intake
+evals/            sample documents (30 clean, 24 difficult) + accuracy scorer for document intake
 .github/workflows checks.yml (tests + accuracy, on PRs) · deploy.yml (lint→test→apply) · destroy.yml
 ```
 

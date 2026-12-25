@@ -1,0 +1,218 @@
+{
+  "handwritten-1.jpg": {
+    "expect": "accept",
+    "fields": {
+      "doc_type": "receipt",
+      "business_name": "Ferretería Los Tres Clavos",
+      "date": "2026-09-16",
+      "total": "4037.46"
+    }
+  },
+  "handwritten-2.jpg": {
+    "expect": "accept",
+    "fields": {
+      "doc_type": "quote",
+      "business_name": "Climas Brisa Norte",
+      "date": "2026-09-23",
+      "total": "2562.75"
+    }
+  },
+  "handwritten-3.jpg": {
+    "expect": "accept",
+    "fields": {
+      "doc_type": "work_order",
+      "business_name": "Herrería Forja Clara",
+      "date": "2026-01-01",
+      "total": "10949.68"
+    }
+  },
+  "handwritten-4.jpg": {
+    "expect": "accept",
+    "fields": {
+      "doc_type": "receipt",
+      "business_name": "Lavandería Burbuja Azul",
+      "date": "2026-02-08",
+      "total": "1870.03"
+    }
+  },
+  "crumpled-1.jpg": {
+    "expect": "accept",
+    "fields": {
+      "doc_type": "receipt",
+      "business_name": "Vivero Hoja Contenta",
+      "date": "2026-02-27",
+      "total": "18743.89"
+    }
+  },
+  "crumpled-2.jpg": {
+    "expect": "accept",
+    "fields": {
+      "doc_type": "quote",
+      "business_name": "Climas Brisa Norte",
+      "date": "2026-10-01",
+      "total": "10149.12"
+    }
+  },
+  "crumpled-3.jpg": {
+    "expect": "accept",
+    "fields": {
+      "doc_type": "work_order",
+      "business_name": "Taller Mecánico Don Engrane",
+      "date": "2026-11-07",
+      "total": "2342.27"
+    }
+  },
+  "crumpled-4.jpg": {
+    "expect": "accept",
+    "fields": {
+      "doc_type": "receipt",
+      "business_name": "Taquería La Salsa Brava",
+      "date": "2026-07-18",
+      "total": "8915.02"
+    }
+  },
+  "dark-1.jpg": {
+    "expect": "accept",
+    "fields": {
+      "doc_type": "receipt",
+      "business_name": "Vivero Hoja Contenta",
+      "date": "2026-05-07",
+      "total": "7002.98"
+    }
+  },
+  "dark-2.jpg": {
+    "expect": "accept",
+    "fields": {
+      "doc_type": "quote",
+      "business_name": "Climas Brisa Norte",
+      "date": "2026-11-27",
+      "total": "16416.97"
+    }
+  },
+  "dark-3.jpg": {
+    "expect": "accept",
+    "fields": {
+      "doc_type": "work_order",
+      "business_name": "Taller Mecánico Don Engrane",
+      "date": "2026-01-26",
+      "total": "8960.78"
+    }
+  },
+  "dark-4.jpg": {
+    "expect": "accept",
+    "fields": {
+      "doc_type": "receipt",
+      "business_name": "Lavandería Burbuja Azul",
+      "date": "2026-03-23",
+      "total": "4672.17"
+    }
+  },
+  "angled-1.jpg": {
+    "expect": "accept",
+    "fields": {
+      "doc_type": "receipt",
+      "business_name": "Papelería Luna de Papel",
+      "date": "2026-08-12",
+      "total": "2614.58"
+    }
+  },
+  "angled-2.jpg": {
+    "expect": "accept",
+    "fields": {
+      "doc_type": "quote",
+      "business_name": "Taller Mecánico Don Engrane",
+      "date": "2026-02-28",
+      "total": "11069.06"
+    }
+  },
+  "angled-3.jpg": {
+    "expect": "accept",
+    "fields": {
+      "doc_type": "work_order",
+      "business_name": "Taller Mecánico Don Engrane",
+      "date": "2026-11-09",
+      "total": "7015.48"
+    }
+  },
+  "angled-4.jpg": {
+    "expect": "accept",
+    "fields": {
+      "doc_type": "receipt",
+      "business_name": "Papelería Luna de Papel",
+      "date": "2026-02-23",
+      "total": "7140.90"
+    }
+  },
+  "faded-1.jpg": {
+    "expect": "accept",
+    "fields": {
+      "doc_type": "receipt",
+      "business_name": "Taquería La Salsa Brava",
+      "date": "2026-08-07",
+      "total": "9309.21"
+    }
+  },
+  "faded-2.jpg": {
+    "expect": "accept",
+    "fields": {
+      "doc_type": "quote",
+      "business_name": "Climas Brisa Norte",
+      "date": "2026-06-22",
+      "total": "9131.94"
+    }
+  },
+  "faded-3.jpg": {
+    "expect": "accept",
+    "fields": {
+      "doc_type": "work_order",
+      "business_name": "Climas Brisa Norte",
+      "date": "2026-04-12",
+      "total": "10671.49"
+    }
+  },
+  "faded-4.jpg": {
+    "expect": "accept",
+    "fields": {
+      "doc_type": "receipt",
+      "business_name": "Ferretería Los Tres Clavos",
+      "date": "2026-02-08",
+      "total": "8554.25"
+    }
+  },
+  "combined-1.jpg": {
+    "expect": "accept",
+    "fields": {
+      "doc_type": "receipt",
+      "business_name": "Vivero Hoja Contenta",
+      "date": "2026-07-19",
+      "total": "3472.02"
+    }
+  },
+  "combined-2.jpg": {
+    "expect": "accept",
+    "fields": {
+      "doc_type": "quote",
+      "business_name": "Eventos Carpa Alegre",
+      "date": "2026-07-03",
+      "total": "15133.16"
+    }
+  },
+  "combined-3.jpg": {
+    "expect": "accept",
+    "fields": {
+      "doc_type": "work_order",
+      "business_name": "Eventos Carpa Alegre",
+      "date": "2026-07-21",
+      "total": "9265.50"
+    }
+  },
+  "combined-4.jpg": {
+    "expect": "accept",
+    "fields": {
+      "doc_type": "receipt",
+      "business_name": "Lavandería Burbuja Azul",
+      "date": "2026-09-27",
+      "total": "5864.24"
+    }
+  }
+}
