@@ -86,7 +86,7 @@ def tilt(photo, noise):
     side = noise.choice([-1, 1])
     lean, rise = 0.17 * w, 0.13 * h
     left, right = (0, rise) if side > 0 else (rise, 0)
-    seen = np.float32([[80 + lean, 80 + left], [80 + w - 20, 80 + right], [80 + w, 80 + h - right], [80, 80 + h - left]])
+    seen = np.float32([[lean, left], [w - 20, right], [w, h - right], [0, h - left]]) + 80
     seen += np.float32(noise.uniform(-15, 15, seen.shape))
     warp = cv2.getPerspectiveTransform(corners, seen)
     out = cv2.warpPerspective(photo, warp, (w + 160, h + 160), table, cv2.INTER_AREA, cv2.BORDER_TRANSPARENT)
