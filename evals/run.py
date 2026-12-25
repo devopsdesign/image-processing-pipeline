@@ -1,6 +1,7 @@
 """Measure how well the model reads the sample documents.
 
-    GEMINI_API_KEY=... python evals/run.py
+    GEMINI_API_KEY=... python evals/run.py              # 30 clean documents
+    GEMINI_API_KEY=... python evals/run.py --set hard   # 24 bad photos
 
 Uses the same extract() and validate() as the Lambda. The number to watch is
 "accepted but wrong": a document that skipped human review with a bad field.
@@ -21,6 +22,11 @@ sys.path.insert(0, str(HERE.parent / "lambda"))
 
 import document_ai  # noqa: E402
 
+SETS = {
+    # name: (images, answer key, title, lowest acceptable share of correct fields)
+    "standard": ("documents", "answers.json", "Clean documents", 0.90),
+    "hard": ("hard", "hard-answers.json", "Difficult photos", 0.60),
+}
 FIELDS = ("doc_type", "business_name", "date", "total")
 
 
@@ -61,10 +67,18 @@ def totals(rows):
     }
 
 
-def report(rows, model):
+def by_group(rows):
+    """Results per kind of problem: 'dark-2.jpg' belongs to 'dark'."""
+    groups = {}
+    for r in rows:
+        groups.setdefault(r["name"].rsplit("-", 1)[0], []).append(r)
+    return {name: totals(group) for name, group in groups.items()}
+
+
+def report(rows, model, title="Document reading"):
     t = totals(rows)
     lines = [
-        f"## Document reading: {t['field_accuracy']:.1%} of fields correct",
+        f"## {title}: {t['field_accuracy']:.1%} of fields correct",
         "",
         f"Model `{model}`, {t['documents']} made-up documents, {len(FIELDS)} fields each.",
         "",
@@ -73,6 +87,13 @@ def report(rows, model):
         f"| Accepted without a person | {t['accepted']} |",
         f"| **Accepted but wrong** | **{t['accepted_wrong']}** |",
         f"| Sent to a person without need | {t['needless_review']} |",
+        "",
+        "| Group | Fields correct | Accepted | Accepted but wrong |",
+        "|---|---|---|---|",
+        *(
+            f"| {name} | {g['field_accuracy']:.0%} | {g['accepted']} of {g['documents']} | {g['accepted_wrong']} |"
+            for name, g in by_group(rows).items()
+        ),
         "",
         "| Document | Wrong fields | Outcome |",
         "|---|---|---|",
@@ -100,9 +121,10 @@ def read(path, api_key, model, attempts=4):
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--set", choices=SETS, default="standard")
     parser.add_argument("--model", default=document_ai.DEFAULT_MODEL)
     parser.add_argument("--pause", type=float, default=13, help="seconds between calls (free tier: about 5 a minute)")
-    parser.add_argument("--min-accuracy", type=float, default=0.90)
+    parser.add_argument("--min-accuracy", type=float, help="default depends on the set")
     parser.add_argument("--max-accepted-wrong", type=int, default=1)
     args = parser.parse_args()
 
@@ -111,26 +133,29 @@ def main():
         print("Set GEMINI_API_KEY first.")
         return 2
 
+    images, key_file, title, default_accuracy = SETS[args.set]
+    min_accuracy = default_accuracy if args.min_accuracy is None else args.min_accuracy
+    report_file = HERE / f"report-{args.set}.md"
     rows = []
-    answers = json.loads((HERE / "answers.json").read_text(encoding="utf-8"))
+    answers = json.loads((HERE / key_file).read_text(encoding="utf-8"))
     for i, (name, answer) in enumerate(answers.items()):
         if i:
             time.sleep(args.pause)
         try:
-            doc, reasons = read(HERE / "documents" / name, api_key, args.model)
+            doc, reasons = read(HERE / images / name, api_key, args.model)
         except document_ai.ServiceError as exc:
             message = f"Not measured: stopped at {name} after {len(rows)} documents. {exc}"
-            (HERE / "report.md").write_text(f"## {message}\n", encoding="utf-8")
+            report_file.write_text(f"## {title}. {message}\n", encoding="utf-8")
             print(message)
             return 2
         rows.append(score(name, answer, doc, reasons))
         print(name, "ok" if not rows[-1]["wrong"] else f"wrong: {rows[-1]['wrong']}", flush=True)
 
-    text = report(rows, args.model)
-    (HERE / "report.md").write_text(text, encoding="utf-8")
+    text = report(rows, args.model, title)
+    report_file.write_text(text, encoding="utf-8")
     print("\n" + text)
     t = totals(rows)
-    passed = t["field_accuracy"] >= args.min_accuracy and t["accepted_wrong"] <= args.max_accepted_wrong
+    passed = t["field_accuracy"] >= min_accuracy and t["accepted_wrong"] <= args.max_accepted_wrong
     return 0 if passed else 1
 
 

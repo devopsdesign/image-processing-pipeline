@@ -17,6 +17,7 @@ test: ## Run unit tests
 
 evals: ## Measure document reading accuracy (needs GEMINI_API_KEY)
 	python evals/run.py
+	python evals/run.py --set hard
 
 fmt: ## terraform fmt
 	$(TF) fmt -recursive

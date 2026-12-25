@@ -38,6 +38,15 @@ def test_perfect_reader_scores_100_and_ordinary_documents_are_accepted():
     assert [r["name"] for r in rows if r["accepted_wrong"]] == ["trap-wrong-sum.png"]
 
 
+def test_hard_set_is_complete_and_grouped():
+    answers = json.loads((EVALS / "hard-answers.json").read_text(encoding="utf-8"))
+    assert {p.name for p in (EVALS / "hard").iterdir()} == set(answers)
+    rows = [run.score(name, a, _perfect(a), []) for name, a in answers.items()]
+    groups = run.by_group(rows)
+    assert set(groups) == {"handwritten", "crumpled", "dark", "angled", "faded", "combined"}
+    assert all(g["documents"] == 4 for g in groups.values())
+
+
 def test_a_wrong_total_that_was_accepted_is_counted():
     name = "receipt-01.png"
     doc = {**_perfect(ANSWERS[name]), "total": Decimal("1.00")}
