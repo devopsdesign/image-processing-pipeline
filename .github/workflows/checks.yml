@@ -39,7 +39,7 @@ jobs:
   evals:
     needs: tests
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     # One at a time: the free tier's limits are shared by the whole project.
     concurrency: document-ai-evals
     env:
@@ -59,13 +59,17 @@ jobs:
           if [ -z "$GEMINI_API_KEY" ]; then
             echo "::warning::Accuracy NOT measured: add the GEMINI_API_KEY secret"
             echo "## Accuracy not measured: no GEMINI_API_KEY secret" >> "$GITHUB_STEP_SUMMARY"
-          elif [ -n "$BASE" ] && git diff --quiet "$BASE...HEAD" -- lambda/document_ai.py evals; then
-            echo "## Accuracy not measured: document reading did not change" >> "$GITHUB_STEP_SUMMARY"
+          elif [ -n "$BASE" ] && git diff --quiet "$BASE...HEAD" -- lambda/document_ai.py lambda/ask.py evals; then
+            echo "## Accuracy not measured: document reading and questions did not change" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi
-      - name: Score the model
+      # Shortest first: a broken request shows up before the long sets use the quota.
+      - name: Score the answers to questions
         if: ${{ steps.gate.outputs.run == 'true' }}
+        run: python evals/run_ask.py
+      - name: Score the model
+        if: ${{ success() && steps.gate.outputs.run == 'true' }}
         run: python evals/run.py
       - name: Score the model on difficult photos
         if: ${{ !cancelled() && steps.gate.outputs.run == 'true' }}

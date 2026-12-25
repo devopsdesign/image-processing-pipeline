@@ -17,8 +17,13 @@ ANSWERS = json.loads((EVALS / "answers.json").read_text(encoding="utf-8"))
 def _perfect(answer):
     f = answer["fields"]
     total = Decimal(f["total"]) if f["total"] else None
-    return {**f, "total": total, "total_as_printed": f["total"], "currency": "MXN", "subtotal": None, "tax": None,
-            "unclear_fields": [], "reason": None}
+    lines = sum((Decimal(i["amount"]) for i in answer["extra"]["items"] if i["amount"]), Decimal(0))
+    tax = total - lines if total and lines else None
+    return {**f, "total": total, "total_as_printed": f["total"], "currency": "MXN", "subtotal": None, "tax": tax,
+            "unclear_fields": [], "reason": None,
+            "category": answer["extra"]["category"],
+            "items": [{"description": i["description"], "quantity": None,
+                       "amount": Decimal(i["amount"]) if i["amount"] else None} for i in answer["extra"]["items"]]}
 
 
 def test_every_document_has_an_answer():
@@ -34,7 +39,7 @@ def test_perfect_reader_scores_100_and_ordinary_documents_are_accepted():
     totals = run.totals(rows)
     assert totals["field_accuracy"] == 1
     assert totals["needless_review"] == 0
-    # This stand-in reports no subtotal, so only the wrong-sum trap gets past.
+    # This stand-in takes the tax to be whatever is left over, so only the wrong-sum trap gets past.
     assert [r["name"] for r in rows if r["accepted_wrong"]] == ["trap-wrong-sum.png"]
 
 

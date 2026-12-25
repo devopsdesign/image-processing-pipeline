@@ -60,6 +60,7 @@ USER_POOL_ID = cfg("COGNITO_USER_POOL_ID")
 CLIENT_ID = cfg("COGNITO_CLIENT_ID")
 SES_FROM = cfg("SES_FROM")
 DOCTOR_EMAIL = cfg("DOCTOR_EMAIL") or SES_FROM
+ASK_FUNCTION = cfg("ASK_FUNCTION", "cloudsight-intake-ask")
 
 
 @st.cache_resource
@@ -82,6 +83,8 @@ def aws_clients():
         "cognito": session.client("cognito-idp"),  # Admin* calls - needs IAM creds
         "cognito_public": cognito_public,
         "ses": session.client("ses"),
+        # The Lambda may take up to 60 s; one try, so a slow answer is not asked twice.
+        "lambda": session.client("lambda", config=Config(read_timeout=70, retries={"max_attempts": 1})),
     }
 
 
@@ -293,8 +296,15 @@ def _render_document(item):
         return
     # st.table / st.text, not st.write: these values were read from a photo, so
     # they must not be rendered as markdown.
-    shown = ("doc_type", "business_name", "date", "subtotal", "tax", "total", "currency")
+    shown = ("doc_type", "business_name", "date", "category", "subtotal", "tax", "total", "currency")
     st.table({"Field": list(shown), "Value": ["—" if doc.get(f) is None else str(doc[f]) for f in shown]})
+    if doc.get("items"):
+        st.table(
+            {
+                "Line item": [i.get("description", "") for i in doc["items"]],
+                "Amount": ["—" if i.get("amount") is None else str(i["amount"]) for i in doc["items"]],
+            }
+        )
     if doc.get("reason"):
         st.text(f"AI's reason: {doc['reason']}")
 
@@ -458,6 +468,58 @@ def _manual_escalate(item, auth):
         st.error(f"Could not send the escalation email: {exc}")
 
 
+# --------------------------------------------------------------------------- questions
+
+
+def ask_section(auth):
+    _require_role(auth, "poweruser", "owner")
+    st.subheader("Ask about the documents")
+    st.caption(
+        "Example: how much did we spend on food in March? The AI chooses what to search for; "
+        "the totals are added up by code. Your question and the matching rows are sent to Google Gemini."
+    )
+    with st.form("ask"):
+        question = st.text_input("Question", max_chars=300)
+        submitted = st.form_submit_button("Ask")
+    if not submitted or not question.strip():
+        return
+    try:
+        with st.spinner("Searching…"):
+            response = CLIENTS["lambda"].invoke(FunctionName=ASK_FUNCTION, Payload=json.dumps({"question": question}))
+        result = json.loads(response["Payload"].read())
+    except (ClientError, BotoCoreError, ValueError) as exc:
+        st.error(f"Could not ask: {exc}")
+        return
+    if response.get("FunctionError") or result.get("error"):
+        st.error(result.get("error") or "The question took too long or failed. Try again.")
+        return
+
+    # st.text / st.table, not st.write: the answer can repeat text read from a photo.
+    st.text(result.get("answer") or "The AI searched but gave no answer. The searches are below.")
+    if result.get("unverified_numbers"):
+        st.warning(
+            "This answer has a number that did not come from the searches ("
+            + ", ".join(result["unverified_numbers"])
+            + "). Check it against the tables below."
+        )
+    for step in result.get("steps", []):
+        filters = ", ".join(f"{k}: {v}" for k, v in step["filters"].items()) or "everything"
+        with st.expander(f"Searched {filters} → {step.get('count', 0)} documents", expanded=True):
+            if step.get("error"):
+                st.text(step["error"])
+                continue
+            for currency, total in step["totals"].items():
+                st.metric(f"Total of {step['added_up']} ({currency})", f"{float(total):,.2f}")
+            if step["documents"]:
+                st.table(step["documents"])
+            if step["not_listed"]:
+                st.caption(f"{step['not_listed']} more not listed.")
+            if step["without_amount"]:
+                st.caption(f"{step['without_amount']} of these have no amount and add nothing to the total.")
+    if result.get("pending_review"):
+        st.caption(f"Not counted: {result['pending_review']} documents that needed a person's review.")
+
+
 # --------------------------------------------------------------------------- owner view
 
 
@@ -564,7 +626,13 @@ if auth["role"] == "patient":
     my_results_section(auth)
 elif auth["role"] == "poweruser":
     review_queue_section(auth)
+    if DOCUMENTS:
+        st.divider()
+        ask_section(auth)
 elif auth["role"] == "owner":
     review_queue_section(auth)
     st.divider()
+    if DOCUMENTS:
+        ask_section(auth)
+        st.divider()
     manage_users_section(auth)

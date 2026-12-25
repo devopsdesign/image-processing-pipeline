@@ -174,6 +174,23 @@ flowchart LR
   photos (handwritten, crumpled, dark, angled, faded, and all at once) is scored by
   kind of problem. There, a doubtful photo sent to a person is a good result; a
   wrong one that gets accepted is not.
+- **Ask** (`lambda/ask.py`): reviewers and the owner can ask "how much did we spend
+  on food in March?". The model picks the filters for one read-only search tool;
+  code runs the search and adds up the amounts, so the totals on screen never come
+  from the model. Only accepted documents count, and any number in the model's
+  sentence that no search returned is flagged. Ten questions with known answers
+  are scored in the same workflow.
+
+```mermaid
+flowchart LR
+    Q[Question] --> M[Gemini picks filters]
+    M -- find_documents --> S[Code: filter accepted documents, add up]
+    S -- count, totals, rows --> M
+    M --> A[One or two sentences]
+    S --> T[Totals and rows shown in the app]
+    A --> C{Every number came from a search?}
+    C -- no --> W[Warning in the app]
+```
 
 > **Sample documents only.** On Gemini's free tier Google may review what is sent
 > and use it to improve its products. Google's terms also rule out clinical use,
@@ -188,7 +205,7 @@ flowchart LR
    SecureString, never to Terraform state.
 4. In the Streamlit app's Secrets, set `APP_MODE = "documents"`.
 
-Measure locally with `GEMINI_API_KEY=... make evals` (about 15 minutes; the pauses
+Measure locally with `GEMINI_API_KEY=... make evals` (about 20 minutes; the pauses
 respect the free tier's rate limit).
 
 ---
@@ -228,7 +245,7 @@ decision (legal, clinical, and technical) before handing it to strangers.
 
 ```
 terraform/        IaC — split into main.tf / variables.tf / outputs.tf / backend.tf
-lambda/           index.py (handler) + document_ai.py + requirements.txt (xray sdk only)
+lambda/           index.py (handler) + document_ai.py + ask.py + requirements.txt (xray sdk only)
 app/              Streamlit front end
 scripts/          build_lambda.sh — the single Lambda packager (TF + CI both call it)
 tests/            pytest + moto unit tests for the handler

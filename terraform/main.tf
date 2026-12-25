@@ -997,6 +997,106 @@ resource "aws_lambda_function" "reader" {
   ]
 }
 
+# --------------------------------------------------------------------------- ask
+# Answers questions about the stored documents (lambda/ask.py). The Streamlit
+# app invokes it directly; it has no public endpoint.
+
+data "archive_file" "ask" {
+  type        = "zip"
+  output_path = "${path.module}/dist/ask.zip"
+
+  source {
+    filename = "ask.py"
+    content  = file("${path.module}/../lambda/ask.py")
+  }
+  source {
+    filename = "document_ai.py"
+    content  = file("${path.module}/../lambda/document_ai.py")
+  }
+}
+
+resource "aws_cloudwatch_log_group" "ask" {
+  name              = "/aws/lambda/${local.name}-ask"
+  retention_in_days = var.log_retention_days
+  tags              = local.tags
+}
+
+resource "aws_iam_role" "ask" {
+  name               = "${local.name}-ask-role"
+  assume_role_policy = data.aws_iam_policy_document.lambda_assume.json
+  tags               = local.tags
+}
+
+data "aws_iam_policy_document" "ask" {
+  statement {
+    sid       = "ReadDocuments"
+    actions   = ["dynamodb:Scan"]
+    resources = [aws_dynamodb_table.results.arn]
+  }
+
+  statement {
+    sid       = "ReadGeminiKey"
+    actions   = ["ssm:GetParameter"]
+    resources = ["arn:aws:ssm:${var.aws_region}:${local.account_id}:parameter${local.gemini_key_parameter}"]
+  }
+
+  statement {
+    sid = "XRayTracing"
+    actions = [
+      "xray:PutTraceSegments",
+      "xray:PutTelemetryRecords",
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid = "ScopedLogging"
+    actions = [
+      "logs:CreateLogStream",
+      "logs:PutLogEvents",
+    ]
+    resources = ["${aws_cloudwatch_log_group.ask.arn}:*"]
+  }
+}
+
+resource "aws_iam_role_policy" "ask" {
+  name   = "${local.name}-ask-policy"
+  role   = aws_iam_role.ask.id
+  policy = data.aws_iam_policy_document.ask.json
+}
+
+resource "aws_lambda_function" "ask" {
+  function_name    = "${local.name}-ask"
+  role             = aws_iam_role.ask.arn
+  handler          = "ask.handler"
+  runtime          = "python3.11"
+  architectures    = ["x86_64"]
+  memory_size      = 256
+  timeout          = 60
+  filename         = data.archive_file.ask.output_path
+  source_code_hash = data.archive_file.ask.output_base64sha256
+
+  tracing_config {
+    mode = "Active"
+  }
+
+  environment {
+    variables = {
+      DYNAMODB_TABLE       = aws_dynamodb_table.results.name
+      USE_DOCUMENT_AI      = tostring(var.use_document_ai)
+      GEMINI_MODEL         = var.gemini_model
+      GEMINI_KEY_PARAMETER = local.gemini_key_parameter
+    }
+  }
+
+  tags = local.tags
+
+  depends_on = [
+    aws_iam_role_policy.ask,
+    aws_cloudwatch_log_group.ask,
+  ]
+}
+
 resource "aws_apigatewayv2_api" "read" {
   name          = "${local.name}-read-api"
   protocol_type = "HTTP"
@@ -1188,6 +1288,12 @@ data "aws_iam_policy_document" "app" {
     sid       = "ReadResults"
     actions   = ["s3:GetObject"]
     resources = ["${aws_s3_bucket.output.arn}/results/*"]
+  }
+
+  statement {
+    sid       = "AskAboutDocuments"
+    actions   = ["lambda:InvokeFunction"]
+    resources = [aws_lambda_function.ask.arn]
   }
 
   statement {

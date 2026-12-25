@@ -191,6 +191,20 @@ jobs:
           print("prepared", out, os.path.getsize(out), "bytes from", src)
           PY
 
+      # Prints no answer and no rows: this log is public and the table may hold real documents.
+      - name: Ask a test question
+        if: ${{ inputs.run_test && inputs.use_document_ai }}
+        run: |
+          aws lambda invoke --function-name cloudsight-intake-ask --cli-binary-format raw-in-base64-out \
+            --payload '{"question": "How many receipts do we have?"}' /tmp/ask.json >/dev/null
+          python3 - <<'PY'
+          import json, sys
+          result = json.load(open("/tmp/ask.json"))
+          if "steps" not in result:
+              sys.exit("Ask failed: " + str(result.get("error") or result.get("errorType") or "no result"))
+          print(f"Ask works: {len(result['steps'])} searches, answer {'given' if result['answer'] else 'missing'}")
+          PY
+
       - name: Run image-processing test
         id: smoke
         if: ${{ inputs.run_test }}
