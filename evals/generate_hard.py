@@ -123,7 +123,7 @@ def main():
                 photo = effect(photo, noise)
             file = f"{doc['name']}.jpg"
             cv2.imwrite(str(OUT / file), photo, [cv2.IMWRITE_JPEG_QUALITY, 72])
-            key[file] = {"expect": "accept", "fields": doc["expected"]}
+            key[file] = {"expect": "accept", "fields": doc["expected"], "extra": doc["extra"]}
     (HERE / "hard-answers.json").write_text(json.dumps(key, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"{len(key)} documents")
 

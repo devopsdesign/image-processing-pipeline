@@ -31,6 +31,13 @@ TRADES = [
     ("Eventos Carpa Alegre", ["Renta de sillas", "Mantelería", "Flete"]),
     ("Climas Brisa Norte", ["Mantenimiento minisplit", "Carga de gas", "Visita técnica"]),
 ]
+CATEGORY = {
+    "Refaccionaria El Pistón Feliz": "vehicle", "Papelería Luna de Papel": "supplies",
+    "Ferretería Los Tres Clavos": "supplies", "Taquería La Salsa Brava": "food",
+    "Lavandería Burbuja Azul": "services", "Vivero Hoja Contenta": "supplies",
+    "Taller Mecánico Don Engrane": "vehicle", "Herrería Forja Clara": "services",
+    "Eventos Carpa Alegre": "services", "Climas Brisa Norte": "services",
+}
 TITLES = {"receipt": "NOTA DE VENTA", "quote": "COTIZACIÓN", "work_order": "ORDEN DE TRABAJO"}
 MONTHS = "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre".split()
 
@@ -59,6 +66,11 @@ def build(rng, name, kind, style, with_tax=True, with_total=True):
             "doc_type": kind, "business_name": shop, "date": f"2026-{month:02d}-{day:02d}",
             "total": str(total) if with_total else None,
         },
+        # Not part of the headline score: reported on their own lines.
+        "extra": {
+            "category": CATEGORY[shop],
+            "items": [{"description": g, "amount": str(q * p) if with_total else None} for q, g, p in lines],
+        },
         "expect": "accept",
     }
 
@@ -84,6 +96,7 @@ def documents(rng):
         "printed_date": "14/03/2026", "lines": [], "subtotal": None, "tax": None, "total": None,
         "note": "¡Trae a toda la familia!", "blur_total": False,
         "expected": {"doc_type": "other", "business_name": "Salón Ficticio", "date": "2026-03-14", "total": None},
+        "extra": {"category": None, "items": []},
     }
     for trap in (wrong_sum, no_date, blurred, poster):
         trap["expect"] = "review"
@@ -144,7 +157,7 @@ def main():
     key = {}
     for doc in documents(rng):
         draw(doc, rng).save(OUT / f"{doc['name']}.png")
-        key[f"{doc['name']}.png"] = {"expect": doc["expect"], "fields": doc["expected"]}
+        key[f"{doc['name']}.png"] = {"expect": doc["expect"], "fields": doc["expected"], "extra": doc["extra"]}
     (HERE / "answers.json").write_text(json.dumps(key, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"{len(key)} documents")
 

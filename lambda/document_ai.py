@@ -35,6 +35,8 @@ CENT = Decimal("0.02")  # rounding slack when adding printed amounts
 
 DOC_TYPES = ("receipt", "quote", "work_order", "other")
 CURRENCIES = ("MXN", "USD", "other")
+CATEGORIES = ("vehicle", "supplies", "food", "services", "taxes_fees", "other")
+MAX_ITEMS = 40
 
 PROMPT = """Read this photo of a business document from Mexico and fill in the fields.
 
@@ -47,7 +49,14 @@ Rules:
 - date: the date it was issued, as YYYY-MM-DD. Mexican dates are day/month/year.
 - total: the final amount, as a number. total_as_printed: that same amount copied exactly as printed.
 - subtotal and tax (IVA): only if printed.
-- unclear_fields: names of the fields above that were hard to read or ambiguous.
+- category, by what was bought: vehicle (parts, mechanic, fuel, tires), supplies (stationery,
+  hardware, materials, tools, plants), food (restaurants, groceries), services (work done by
+  others: installation, fabrication, maintenance, cleaning, rental, events), taxes_fees
+  (payments to government), other.
+- items: one entry per printed line of goods or services. amount is that line's total, not the
+  unit price. Use null for a quantity or amount that is not printed. No entry for subtotal, tax or total.
+- unclear_fields: names of the fields above whose printed value was hard to read or ambiguous.
+  A value that is simply not printed is null and is not unclear.
 - reason: one short sentence on how you chose doc_type and total."""
 
 _STR = {"type": ["string", "null"]}
@@ -59,6 +68,15 @@ SCHEMA = {
         "business_name": _STR,
         "date": _STR,
         "currency": {"type": "string", "enum": list(CURRENCIES)},
+        "category": {"type": "string", "enum": list(CATEGORIES)},
+        "items": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"description": {"type": "string"}, "quantity": _NUM, "amount": _NUM},
+                "required": ["description", "quantity", "amount"],
+            },
+        },
         "subtotal": _NUM,
         "tax": _NUM,
         "total": _NUM,
@@ -67,7 +85,7 @@ SCHEMA = {
         "reason": {"type": "string"},
     },
     "required": [
-        "doc_type", "business_name", "date", "currency", "subtotal", "tax",
+        "doc_type", "business_name", "date", "currency", "category", "items", "subtotal", "tax",
         "total", "total_as_printed", "unclear_fields", "reason",
     ],
 }
@@ -153,13 +171,22 @@ def _clean(data):
         value = data.get(name)
         return value.strip()[:300] or None if isinstance(value, str) else None
 
-    def number(name):
-        value = data.get(name)
+    def number(name, source=data):
+        value = source.get(name)
         if isinstance(value, bool) or not isinstance(value, int | Decimal):
             return None
         value = Decimal(value)
         return value if abs(value) < 10**10 else None
 
+    items = [
+        {
+            "description": str(i.get("description") or "").strip()[:200],
+            "quantity": number("quantity", i),
+            "amount": number("amount", i),
+        }
+        for i in (data.get("items") if isinstance(data.get("items"), list) else [])
+        if isinstance(i, dict)
+    ][:MAX_ITEMS]
     unclear = data.get("unclear_fields")
     unclear = [u for u in unclear if u in SCHEMA["properties"]] if isinstance(unclear, list) else []
     return {
@@ -167,6 +194,8 @@ def _clean(data):
         "business_name": text("business_name"),
         "date": text("date"),
         "currency": data.get("currency") if data.get("currency") in CURRENCIES else "other",
+        "category": data.get("category") if data.get("category") in CATEGORIES else "other",
+        "items": items,
         "subtotal": number("subtotal"),
         "tax": number("tax"),
         "total": number("total"),
@@ -221,6 +250,13 @@ def _check_total(doc):
         reasons.append("total does not match the text it was read from")
     if subtotal is not None and tax is not None and abs(subtotal + tax - total) > CENT:
         reasons.append("subtotal + tax does not equal total")
+    amounts = [item["amount"] for item in doc.get("items") or []]
+    if amounts and None not in amounts:
+        # Line items feed the answers to questions, so they must add up too:
+        # to the subtotal, or to the total with or without the tax.
+        targets = [t for t in (subtotal, total, total - tax if tax is not None else None) if t is not None]
+        if all(abs(sum(amounts) - target) > CENT * len(amounts) for target in targets):
+            reasons.append("line items do not add up")
     return reasons
 
 

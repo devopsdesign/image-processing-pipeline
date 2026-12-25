@@ -16,6 +16,7 @@ test: ## Run unit tests
 	AWS_XRAY_SDK_ENABLED=false pytest
 
 evals: ## Measure document reading accuracy (needs GEMINI_API_KEY)
+	python evals/run_ask.py
 	python evals/run.py
 	python evals/run.py --set hard
 

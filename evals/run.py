@@ -46,8 +46,14 @@ def _plain(text):
 
 def score(name, answer, doc, reasons):
     wrong = [f for f in FIELDS if not same(f, doc[f] if doc else None, answer["fields"][f])]
+    extra = answer.get("extra") or {}
+    amounts = [Decimal(i["amount"]) for i in extra.get("items", []) if i["amount"] is not None]
+    read = [i["amount"] for i in (doc or {}).get("items") or [] if i["amount"] is not None]
     return {
         "name": name,
+        # None = not scored for this document.
+        "category_ok": (doc or {}).get("category") == extra["category"] if extra.get("category") else None,
+        "items_ok": sorted(read) == sorted(amounts) if amounts else None,
         "wrong": wrong,
         "accepted": not reasons,
         "accepted_wrong": not reasons and (bool(wrong) or answer["expect"] == "review"),
@@ -65,6 +71,11 @@ def totals(rows):
         "accepted_wrong": sum(r["accepted_wrong"] for r in rows),
         "needless_review": sum(r["needless_review"] for r in rows),
     }
+
+
+def share(rows, key):
+    scored = [r[key] for r in rows if r.get(key) is not None]
+    return f"{sum(scored)} of {len(scored)}"
 
 
 def by_group(rows):
@@ -87,6 +98,8 @@ def report(rows, model, title="Document reading"):
         f"| Accepted without a person | {t['accepted']} |",
         f"| **Accepted but wrong** | **{t['accepted_wrong']}** |",
         f"| Sent to a person without need | {t['needless_review']} |",
+        f"| Category correct (not in the score) | {share(rows, 'category_ok')} |",
+        f"| Line items all correct (not in the score) | {share(rows, 'items_ok')} |",
         "",
         "| Group | Fields correct | Accepted | Accepted but wrong |",
         "|---|---|---|---|",
@@ -116,6 +129,7 @@ def read(path, api_key, model, attempts=4):
             permanent = "HTTP 4" in str(exc) and "HTTP 429" not in str(exc)
             if permanent or attempt == attempts:
                 raise
+            print(f"  waiting {30 * attempt}s after: {str(exc)[:80]}", flush=True)
             time.sleep(30 * attempt)
 
 

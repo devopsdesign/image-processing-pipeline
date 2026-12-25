@@ -16,6 +16,11 @@ GOOD = {
     "business_name": "Papelería Luna de Papel",
     "date": "2026-03-05",
     "currency": "MXN",
+    "category": "supplies",
+    "items": [
+        {"description": "Cuaderno", "quantity": 2, "amount": 60.0},
+        {"description": "Plumas", "quantity": 1, "amount": 40.0},
+    ],
     "subtotal": 100.0,
     "tax": 16.0,
     "total": 116.0,
@@ -54,11 +59,24 @@ def test_good_document_is_accepted():
         ({"total_as_printed": None}, "does not match the text"),
         ({"subtotal": 90.0}, "does not equal total"),
         ({"currency": "other"}, "currency"),
+        ({"items": [{"description": "Cuaderno", "quantity": 2, "amount": 75.0}]}, "line items do not add up"),
         ({"unclear_fields": ["date"]}, "hard to read: date"),
     ],
 )
 def test_doubtful_documents_need_a_person(changes, reason):
     assert any(reason in r for r in document_ai.validate(_doc(**changes), TODAY))
+
+
+def test_items_without_amounts_are_not_added_up():
+    doc = _doc(items=[{"description": "Cuaderno", "quantity": 2, "amount": None}], category="made up")
+    assert document_ai.validate(doc, TODAY) == []
+    assert doc["category"] == "other"
+
+
+def test_items_are_cleaned_and_capped():
+    doc = _doc(items=[{"description": 5, "amount": "x"}, "junk"] + [{"description": "a"}] * 60)
+    assert doc["items"][0] == {"description": "5", "quantity": None, "amount": None}
+    assert len(doc["items"]) == document_ai.MAX_ITEMS
 
 
 def test_work_order_may_have_no_price_yet():
